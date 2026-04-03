@@ -285,6 +285,7 @@ export function PendudukPage() {
   const [dbStatus, setDbStatus] = useState<"SYNCING" | "CONNECTED" | "ERROR">(
     "SYNCING",
   );
+  const [pageError, setPageError] = useState("");
   const [statsLoading, setStatsLoading] = useState(false);
   const [genderFilter, setGenderFilter] = useState("ALL");
   const [dusunFilter, setDusunFilter] = useState("Semua");
@@ -369,6 +370,7 @@ export function PendudukPage() {
   const fetchData = useCallback(async () => {
     if (!user) return;
     setLoading(true);
+    setPageError("");
     const filters: any = {};
     if (genderFilter !== "ALL") filters.jenisKelamin = genderFilter;
     if (dusunFilter !== "Semua") filters.dusun = dusunFilter;
@@ -390,9 +392,15 @@ export function PendudukPage() {
         setDbStatus("CONNECTED");
       } else {
         setDbStatus("ERROR");
+        setPageError(res.message || "Data penduduk belum dapat dimuat.");
       }
-    } catch {
+    } catch (err) {
       setDbStatus("ERROR");
+      setPageError(
+        err instanceof Error
+          ? err.message
+          : "Data penduduk belum dapat dimuat.",
+      );
     }
     setLoading(false);
   }, [
@@ -414,21 +422,40 @@ export function PendudukPage() {
       if (res.success) {
         setStats(res.data as Stats);
         setDbStatus("CONNECTED");
+      } else {
+        setDbStatus("ERROR");
+        setPageError(res.message || "Ringkasan data belum dapat dimuat.");
       }
-    } catch {
+    } catch (err) {
       setDbStatus("ERROR");
+      setPageError(
+        err instanceof Error
+          ? err.message
+          : "Ringkasan data belum dapat dimuat.",
+      );
     }
     setStatsLoading(false);
   }, [user?.tenantId]);
 
   const fetchRefs = useCallback(async () => {
     if (!user) return;
-    const [wRes, pRes] = await Promise.all([
-      pendudukApi.wilayahList(user.tenantId),
-      pendudukApi.pekerjaanList(),
-    ]);
-    if (wRes.success) setWilayahList(wRes.data || []);
-    if (pRes.success) setPekerjaanList(pRes.data || []);
+    try {
+      const [wRes, pRes] = await Promise.all([
+        pendudukApi.wilayahList(user.tenantId),
+        pendudukApi.pekerjaanList(),
+      ]);
+      if (wRes.success) setWilayahList(wRes.data || []);
+      if (pRes.success) setPekerjaanList(pRes.data || []);
+      if (!wRes.success || !pRes.success) {
+        setPageError("Referensi wilayah/pekerjaan belum lengkap dimuat.");
+      }
+    } catch (err) {
+      setPageError(
+        err instanceof Error
+          ? err.message
+          : "Referensi wilayah/pekerjaan belum dapat dimuat.",
+      );
+    }
   }, [user?.tenantId]);
 
   useEffect(() => {
@@ -460,9 +487,21 @@ export function PendudukPage() {
     setDrawerOpen(true);
     setDetailData(null);
     setDetailLoading(true);
-    const res = await pendudukApi.get(user.tenantId, row.id, user.role);
-    if (res.success) setDetailData((res as any).data);
-    setDetailLoading(false);
+    try {
+      const res = await pendudukApi.get(user.tenantId, row.id, user.role);
+      if (res.success) {
+        setDetailData((res as any).data);
+      } else {
+        showToast(res.message || "Gagal memuat detail penduduk.", "error");
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Gagal memuat detail penduduk.",
+        "error",
+      );
+    } finally {
+      setDetailLoading(false);
+    }
   };
 
   const openCreateModal = () => {
@@ -538,75 +577,124 @@ export function PendudukPage() {
     }
 
     setCreating(true);
-    let res: any;
-    if (isEditing) {
-      const { nik: _nik, ...editFields } = formData;
-      res = await pendudukApi.update({
-        tenantId: user.tenantId,
-        id: editId,
-        updatedBy: user.id,
-        ...editFields,
-      });
-    } else {
-      res = await pendudukApi.create({
-        tenantId: user.tenantId,
-        createdBy: user.id,
-        ...formData,
-      });
+    try {
+      let res: any;
+      if (isEditing) {
+        const { nik: _nik, ...editFields } = formData;
+        res = await pendudukApi.update({
+          tenantId: user.tenantId,
+          id: editId,
+          updatedBy: user.id,
+          ...editFields,
+        });
+      } else {
+        res = await pendudukApi.create({
+          tenantId: user.tenantId,
+          createdBy: user.id,
+          ...formData,
+        });
+      }
+      if (!res.success) {
+        setCreateError(res.message || "Terjadi kesalahan saat menyimpan data");
+        return;
+      }
+      setCreateOpen(false);
+      showToast(
+        isEditing
+          ? "Data berhasil diperbarui"
+          : "Data baru berhasil ditambahkan",
+      );
+      fetchData();
+      fetchStats();
+    } catch (err) {
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : "Terjadi kesalahan saat menyimpan data",
+      );
+    } finally {
+      setCreating(false);
     }
-    setCreating(false);
-    if (!res.success) {
-      setCreateError(res.message || "Terjadi kesalahan saat menyimpan data");
-      return;
-    }
-    setCreateOpen(false);
-    showToast(
-      isEditing ? "Data berhasil diperbarui" : "Data baru berhasil ditambahkan",
-    );
-    fetchData();
-    fetchStats();
   };
 
   const handleDelete = async () => {
     if (!user || !deleteId) return;
     setDeleting(true);
-    const res = await pendudukApi.delete(user.tenantId, deleteId, user.id);
-    setDeleting(false);
-    if (res.success) {
-      setDeleteModal(false);
-      setDrawerOpen(false);
-      showToast("Data penduduk berhasil dihapus");
-      fetchData();
-      fetchStats();
+    try {
+      const res = await pendudukApi.delete(user.tenantId, deleteId, user.id);
+      if (res.success) {
+        setDeleteModal(false);
+        setDrawerOpen(false);
+        showToast("Data penduduk berhasil dihapus");
+        fetchData();
+        fetchStats();
+      } else {
+        showToast(res.message || "Gagal menghapus data penduduk.", "error");
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Gagal menghapus data penduduk.",
+        "error",
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
   const handleTruncate = async () => {
     if (!user || truncateConfirm !== "HAPUS SEMUA DATA") return;
     setTruncating(true);
-    const res = await pendudukApi.truncate(user.tenantId, user.id);
-    setTruncating(false);
-    if (res.success) {
-      setTruncateModal(false);
-      setTruncateConfirm("");
-      showToast("Seluruh database penduduk telah dibersihkan.");
-      fetchData();
-      fetchStats();
+    try {
+      const res = await pendudukApi.truncate(user.tenantId, user.id);
+      if (res.success) {
+        setTruncateModal(false);
+        setTruncateConfirm("");
+        showToast("Seluruh database penduduk telah dibersihkan.");
+        fetchData();
+        fetchStats();
+      } else {
+        showToast(
+          res.message || "Gagal menghapus seluruh data penduduk.",
+          "error",
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : "Gagal menghapus seluruh data penduduk.",
+        "error",
+      );
+    } finally {
+      setTruncating(false);
     }
   };
 
   const handleExport = async () => {
     if (!user) return;
     showToast("Memulai proses export database...");
-    const res = await pendudukApi.exportCsv(user.tenantId);
-    if (res.success && typeof res.data === "string") {
-      const blob = new Blob(["\uFEFF" + res.data], {
-        type: "text/csv;charset=utf-8;",
-      });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `Data_Penduduk_${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
+    try {
+      const res = await pendudukApi.exportCsv(user.tenantId);
+      if (res.success && typeof res.data === "string") {
+        const blob = new Blob(["\uFEFF" + res.data], {
+          type: "text/csv;charset=utf-8;",
+        });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `Data_Penduduk_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        showToast("Export data penduduk berhasil.");
+      } else {
+        showToast(
+          (res as any).message || "Gagal export data penduduk.",
+          "error",
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Gagal export data penduduk.",
+        "error",
+      );
     }
   };
 
@@ -647,6 +735,10 @@ export function PendudukPage() {
               ...prev,
               "❌ ERROR: Kolom NIK atau NAMA tidak ditemukan. Harap pastikan header CSV sesuai.",
             ]);
+            showToast(
+              "Kolom NIK atau nama tidak ditemukan pada file CSV.",
+              "error",
+            );
             setImportLoading(false);
             return;
           }
@@ -682,13 +774,16 @@ export function PendudukPage() {
               `- Baru: ${d.createdCount}`,
               `- Update: ${d.updatedCount}`,
             ]);
+            showToast("Impor data penduduk berhasil diproses.");
             fetchData();
             fetchStats();
           } else {
             setImportLogs((prev) => [...prev, `❌ Gagal: ${res.message}`]);
+            showToast(res.message || "Impor data penduduk gagal.", "error");
           }
         } catch (err: any) {
           setImportLogs((prev) => [...prev, `❌ Error: ${err.message}`]);
+          showToast(err.message || "Impor data penduduk gagal.", "error");
         } finally {
           setImportLoading(false);
         }
@@ -968,6 +1063,12 @@ export function PendudukPage() {
         </div>
       </div>
 
+      {pageError && (
+        <div className="px-5 py-4 border border-[#f3b3b3] bg-[#fff3f3] text-[#8a1f1f] text-sm">
+          {pageError}
+        </div>
+      )}
+
       <div className="flex flex-col md:flex-row gap-6">
         <div className="flex-1 relative group">
           <div className="absolute left-6 top-1/2 -translate-y-1/2 text-primary/40 font-space text-xs">
@@ -1096,6 +1197,11 @@ export function PendudukPage() {
             onRowClick={handleRowClick}
             loading={false}
           />
+        )}
+        {!loading && data.length === 0 && (
+          <div className="mt-4 px-6 py-10 border border-border bg-card text-sm text-muted">
+            Belum ada data penduduk sesuai pencarian atau filter.
+          </div>
         )}
       </div>
 

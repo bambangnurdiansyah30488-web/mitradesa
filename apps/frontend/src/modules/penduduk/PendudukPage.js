@@ -145,6 +145,7 @@ export function PendudukPage() {
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [stats, setStats] = useState(null);
     const [dbStatus, setDbStatus] = useState("SYNCING");
+    const [pageError, setPageError] = useState("");
     const [statsLoading, setStatsLoading] = useState(false);
     const [genderFilter, setGenderFilter] = useState("ALL");
     const [dusunFilter, setDusunFilter] = useState("Semua");
@@ -220,6 +221,7 @@ export function PendudukPage() {
         if (!user)
             return;
         setLoading(true);
+        setPageError("");
         const filters = {};
         if (genderFilter !== "ALL")
             filters.jenisKelamin = genderFilter;
@@ -240,10 +242,14 @@ export function PendudukPage() {
             }
             else {
                 setDbStatus("ERROR");
+                setPageError(res.message || "Data penduduk belum dapat dimuat.");
             }
         }
-        catch {
+        catch (err) {
             setDbStatus("ERROR");
+            setPageError(err instanceof Error
+                ? err.message
+                : "Data penduduk belum dapat dimuat.");
         }
         setLoading(false);
     }, [
@@ -266,23 +272,40 @@ export function PendudukPage() {
                 setStats(res.data);
                 setDbStatus("CONNECTED");
             }
+            else {
+                setDbStatus("ERROR");
+                setPageError(res.message || "Ringkasan data belum dapat dimuat.");
+            }
         }
-        catch {
+        catch (err) {
             setDbStatus("ERROR");
+            setPageError(err instanceof Error
+                ? err.message
+                : "Ringkasan data belum dapat dimuat.");
         }
         setStatsLoading(false);
     }, [user?.tenantId]);
     const fetchRefs = useCallback(async () => {
         if (!user)
             return;
-        const [wRes, pRes] = await Promise.all([
-            pendudukApi.wilayahList(user.tenantId),
-            pendudukApi.pekerjaanList(),
-        ]);
-        if (wRes.success)
-            setWilayahList(wRes.data || []);
-        if (pRes.success)
-            setPekerjaanList(pRes.data || []);
+        try {
+            const [wRes, pRes] = await Promise.all([
+                pendudukApi.wilayahList(user.tenantId),
+                pendudukApi.pekerjaanList(),
+            ]);
+            if (wRes.success)
+                setWilayahList(wRes.data || []);
+            if (pRes.success)
+                setPekerjaanList(pRes.data || []);
+            if (!wRes.success || !pRes.success) {
+                setPageError("Referensi wilayah/pekerjaan belum lengkap dimuat.");
+            }
+        }
+        catch (err) {
+            setPageError(err instanceof Error
+                ? err.message
+                : "Referensi wilayah/pekerjaan belum dapat dimuat.");
+        }
     }, [user?.tenantId]);
     useEffect(() => {
         fetchData();
@@ -313,10 +336,21 @@ export function PendudukPage() {
         setDrawerOpen(true);
         setDetailData(null);
         setDetailLoading(true);
-        const res = await pendudukApi.get(user.tenantId, row.id, user.role);
-        if (res.success)
-            setDetailData(res.data);
-        setDetailLoading(false);
+        try {
+            const res = await pendudukApi.get(user.tenantId, row.id, user.role);
+            if (res.success) {
+                setDetailData(res.data);
+            }
+            else {
+                showToast(res.message || "Gagal memuat detail penduduk.", "error");
+            }
+        }
+        catch (err) {
+            showToast(err instanceof Error ? err.message : "Gagal memuat detail penduduk.", "error");
+        }
+        finally {
+            setDetailLoading(false);
+        }
     };
     const openCreateModal = () => {
         setIsEditing(false);
@@ -390,74 +424,116 @@ export function PendudukPage() {
             return;
         }
         setCreating(true);
-        let res;
-        if (isEditing) {
-            const { nik: _nik, ...editFields } = formData;
-            res = await pendudukApi.update({
-                tenantId: user.tenantId,
-                id: editId,
-                updatedBy: user.id,
-                ...editFields,
-            });
+        try {
+            let res;
+            if (isEditing) {
+                const { nik: _nik, ...editFields } = formData;
+                res = await pendudukApi.update({
+                    tenantId: user.tenantId,
+                    id: editId,
+                    updatedBy: user.id,
+                    ...editFields,
+                });
+            }
+            else {
+                res = await pendudukApi.create({
+                    tenantId: user.tenantId,
+                    createdBy: user.id,
+                    ...formData,
+                });
+            }
+            if (!res.success) {
+                setCreateError(res.message || "Terjadi kesalahan saat menyimpan data");
+                return;
+            }
+            setCreateOpen(false);
+            showToast(isEditing
+                ? "Data berhasil diperbarui"
+                : "Data baru berhasil ditambahkan");
+            fetchData();
+            fetchStats();
         }
-        else {
-            res = await pendudukApi.create({
-                tenantId: user.tenantId,
-                createdBy: user.id,
-                ...formData,
-            });
+        catch (err) {
+            setCreateError(err instanceof Error
+                ? err.message
+                : "Terjadi kesalahan saat menyimpan data");
         }
-        setCreating(false);
-        if (!res.success) {
-            setCreateError(res.message || "Terjadi kesalahan saat menyimpan data");
-            return;
+        finally {
+            setCreating(false);
         }
-        setCreateOpen(false);
-        showToast(isEditing ? "Data berhasil diperbarui" : "Data baru berhasil ditambahkan");
-        fetchData();
-        fetchStats();
     };
     const handleDelete = async () => {
         if (!user || !deleteId)
             return;
         setDeleting(true);
-        const res = await pendudukApi.delete(user.tenantId, deleteId, user.id);
-        setDeleting(false);
-        if (res.success) {
-            setDeleteModal(false);
-            setDrawerOpen(false);
-            showToast("Data penduduk berhasil dihapus");
-            fetchData();
-            fetchStats();
+        try {
+            const res = await pendudukApi.delete(user.tenantId, deleteId, user.id);
+            if (res.success) {
+                setDeleteModal(false);
+                setDrawerOpen(false);
+                showToast("Data penduduk berhasil dihapus");
+                fetchData();
+                fetchStats();
+            }
+            else {
+                showToast(res.message || "Gagal menghapus data penduduk.", "error");
+            }
+        }
+        catch (err) {
+            showToast(err instanceof Error ? err.message : "Gagal menghapus data penduduk.", "error");
+        }
+        finally {
+            setDeleting(false);
         }
     };
     const handleTruncate = async () => {
         if (!user || truncateConfirm !== "HAPUS SEMUA DATA")
             return;
         setTruncating(true);
-        const res = await pendudukApi.truncate(user.tenantId, user.id);
-        setTruncating(false);
-        if (res.success) {
-            setTruncateModal(false);
-            setTruncateConfirm("");
-            showToast("Seluruh database penduduk telah dibersihkan.");
-            fetchData();
-            fetchStats();
+        try {
+            const res = await pendudukApi.truncate(user.tenantId, user.id);
+            if (res.success) {
+                setTruncateModal(false);
+                setTruncateConfirm("");
+                showToast("Seluruh database penduduk telah dibersihkan.");
+                fetchData();
+                fetchStats();
+            }
+            else {
+                showToast(res.message || "Gagal menghapus seluruh data penduduk.", "error");
+            }
+        }
+        catch (err) {
+            showToast(err instanceof Error
+                ? err.message
+                : "Gagal menghapus seluruh data penduduk.", "error");
+        }
+        finally {
+            setTruncating(false);
         }
     };
     const handleExport = async () => {
         if (!user)
             return;
         showToast("Memulai proses export database...");
-        const res = await pendudukApi.exportCsv(user.tenantId);
-        if (res.success && typeof res.data === "string") {
-            const blob = new Blob(["\uFEFF" + res.data], {
-                type: "text/csv;charset=utf-8;",
-            });
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
-            a.download = `Data_Penduduk_${new Date().toISOString().slice(0, 10)}.csv`;
-            a.click();
+        try {
+            const res = await pendudukApi.exportCsv(user.tenantId);
+            if (res.success && typeof res.data === "string") {
+                const blob = new Blob(["\uFEFF" + res.data], {
+                    type: "text/csv;charset=utf-8;",
+                });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = `Data_Penduduk_${new Date().toISOString().slice(0, 10)}.csv`;
+                a.click();
+                showToast("Export data penduduk berhasil.");
+            }
+            else {
+                showToast(res.message || "Gagal export data penduduk.", "error");
+            }
+        }
+        catch (err) {
+            showToast(err instanceof Error ? err.message : "Gagal export data penduduk.", "error");
         }
     };
     const handleImport = (e) => {
@@ -490,6 +566,7 @@ export function PendudukPage() {
                             ...prev,
                             "❌ ERROR: Kolom NIK atau NAMA tidak ditemukan. Harap pastikan header CSV sesuai.",
                         ]);
+                        showToast("Kolom NIK atau nama tidak ditemukan pada file CSV.", "error");
                         setImportLoading(false);
                         return;
                     }
@@ -518,15 +595,18 @@ export function PendudukPage() {
                             `- Baru: ${d.createdCount}`,
                             `- Update: ${d.updatedCount}`,
                         ]);
+                        showToast("Impor data penduduk berhasil diproses.");
                         fetchData();
                         fetchStats();
                     }
                     else {
                         setImportLogs((prev) => [...prev, `❌ Gagal: ${res.message}`]);
+                        showToast(res.message || "Impor data penduduk gagal.", "error");
                     }
                 }
                 catch (err) {
                     setImportLogs((prev) => [...prev, `❌ Error: ${err.message}`]);
+                    showToast(err.message || "Impor data penduduk gagal.", "error");
                 }
                 finally {
                     setImportLoading(false);
@@ -646,7 +726,7 @@ export function PendudukPage() {
                                             ? "text-emerald-600"
                                             : dbStatus === "ERROR"
                                                 ? "text-red-600"
-                                                : "text-amber-600"}`, children: ["DB_", dbStatus] })] })] }), _jsxs("div", { className: "flex flex-wrap gap-4", children: [_jsx(Button, { variant: "danger", onClick: () => setTruncateModal(true), className: "!text-[9px] !bg-red-500/10 !text-red-400 !border-red-500/20 font-space tracking-widest px-6 uppercase", children: "Hapus Semua Data" }), _jsx("div", { className: "w-[1px] h-12 bg-white/5 mx-2" }), _jsx(Button, { variant: "elite", onClick: () => setImportOpen(true), className: "!bg-white/5 !text-white/40 !text-[9px] font-space tracking-widest px-6 uppercase", children: "Impor CSV" }), _jsx(Button, { variant: "elite", onClick: handleExport, className: "!bg-white/5 !text-white/40 !text-[9px] font-space tracking-widest px-6 uppercase", children: "Ekspor CSV" }), _jsx(Button, { variant: "elite", onClick: openCreateModal, className: "!text-[9px] font-space tracking-widest px-8 !bg-primary !text-black border-none hover:bg-primary/90 uppercase", children: "+ Tambah Warga" })] })] }), _jsxs("div", { className: "flex flex-col md:flex-row gap-6", children: [_jsxs("div", { className: "flex-1 relative group", children: [_jsx("div", { className: "absolute left-6 top-1/2 -translate-y-1/2 text-primary/40 font-space text-xs", children: "Cari:" }), _jsx("input", { type: "search", placeholder: "Cari nama, NIK, atau KK...", value: search, onChange: (e) => setSearch(e.target.value), className: "w-full bg-card border border-border px-24 py-5 text-sm font-space tracking-[0.2em] outline-none focus:border-primary/40 transition-all text-white placeholder:text-white/5 uppercase" })] }), _jsxs("div", { className: "flex bg-card border border-border p-1 shrink-0", children: [_jsx("button", { onClick: () => setViewPreset("SMART"), className: `px-8 py-2 text-[9px] font-space font-black tracking-[0.2em] transition-all uppercase ${viewPreset === "SMART" ? "bg-primary text-black" : "text-white/20 hover:text-white hover:bg-white/5"}`, children: "Tampilan Ringkas" }), _jsx("button", { onClick: () => setViewPreset("FULL"), className: `px-8 py-2 text-[9px] font-space font-black tracking-[0.2em] transition-all uppercase ${viewPreset === "FULL" ? "bg-primary text-black" : "text-white/20 hover:text-white hover:bg-white/5"}`, children: "Semua Data" })] }), _jsx(Button, { variant: "elite", onClick: () => setShowFilters(!showFilters), className: `!px-10 !text-[9px] font-space tracking-widest uppercase ${showFilters ? "!bg-primary !text-black" : "!bg-white/5 !text-white/40"}`, children: showFilters ? "Tutup Filter" : "Buka Filter" })] }), _jsx(AnimatePresence, { children: showFilters && (_jsx(motion.div, { initial: { height: 0, opacity: 0 }, animate: { height: "auto", opacity: 1 }, exit: { height: 0, opacity: 0 }, className: "overflow-hidden", children: _jsx(Card, { variant: "elite", className: "!p-10 !bg-card border-primary/20", children: _jsx("div", { className: "grid grid-cols-2 md:grid-cols-5 gap-10", children: [
+                                                : "text-amber-600"}`, children: ["DB_", dbStatus] })] })] }), _jsxs("div", { className: "flex flex-wrap gap-4", children: [_jsx(Button, { variant: "danger", onClick: () => setTruncateModal(true), className: "!text-[9px] !bg-red-500/10 !text-red-400 !border-red-500/20 font-space tracking-widest px-6 uppercase", children: "Hapus Semua Data" }), _jsx("div", { className: "w-[1px] h-12 bg-white/5 mx-2" }), _jsx(Button, { variant: "elite", onClick: () => setImportOpen(true), className: "!bg-white/5 !text-white/40 !text-[9px] font-space tracking-widest px-6 uppercase", children: "Impor CSV" }), _jsx(Button, { variant: "elite", onClick: handleExport, className: "!bg-white/5 !text-white/40 !text-[9px] font-space tracking-widest px-6 uppercase", children: "Ekspor CSV" }), _jsx(Button, { variant: "elite", onClick: openCreateModal, className: "!text-[9px] font-space tracking-widest px-8 !bg-primary !text-black border-none hover:bg-primary/90 uppercase", children: "+ Tambah Warga" })] })] }), pageError && (_jsx("div", { className: "px-5 py-4 border border-[#f3b3b3] bg-[#fff3f3] text-[#8a1f1f] text-sm", children: pageError })), _jsxs("div", { className: "flex flex-col md:flex-row gap-6", children: [_jsxs("div", { className: "flex-1 relative group", children: [_jsx("div", { className: "absolute left-6 top-1/2 -translate-y-1/2 text-primary/40 font-space text-xs", children: "Cari:" }), _jsx("input", { type: "search", placeholder: "Cari nama, NIK, atau KK...", value: search, onChange: (e) => setSearch(e.target.value), className: "w-full bg-card border border-border px-24 py-5 text-sm font-space tracking-[0.2em] outline-none focus:border-primary/40 transition-all text-white placeholder:text-white/5 uppercase" })] }), _jsxs("div", { className: "flex bg-card border border-border p-1 shrink-0", children: [_jsx("button", { onClick: () => setViewPreset("SMART"), className: `px-8 py-2 text-[9px] font-space font-black tracking-[0.2em] transition-all uppercase ${viewPreset === "SMART" ? "bg-primary text-black" : "text-white/20 hover:text-white hover:bg-white/5"}`, children: "Tampilan Ringkas" }), _jsx("button", { onClick: () => setViewPreset("FULL"), className: `px-8 py-2 text-[9px] font-space font-black tracking-[0.2em] transition-all uppercase ${viewPreset === "FULL" ? "bg-primary text-black" : "text-white/20 hover:text-white hover:bg-white/5"}`, children: "Semua Data" })] }), _jsx(Button, { variant: "elite", onClick: () => setShowFilters(!showFilters), className: `!px-10 !text-[9px] font-space tracking-widest uppercase ${showFilters ? "!bg-primary !text-black" : "!bg-white/5 !text-white/40"}`, children: showFilters ? "Tutup Filter" : "Buka Filter" })] }), _jsx(AnimatePresence, { children: showFilters && (_jsx(motion.div, { initial: { height: 0, opacity: 0 }, animate: { height: "auto", opacity: 1 }, exit: { height: 0, opacity: 0 }, className: "overflow-hidden", children: _jsx(Card, { variant: "elite", className: "!p-10 !bg-card border-primary/20", children: _jsx("div", { className: "grid grid-cols-2 md:grid-cols-5 gap-10", children: [
                                 {
                                     label: "Jenis Kelamin",
                                     value: genderFilter,
@@ -689,7 +769,7 @@ export function PendudukPage() {
                                         value: s,
                                     })),
                                 },
-                            ].map((f) => (_jsxs("div", { className: "space-y-4", children: [_jsx("label", { className: "text-[9px] font-space font-black text-primary tracking-[0.3em] uppercase opacity-40", children: f.label }), _jsx("select", { value: f.value, onChange: (e) => f.setter(e.target.value), className: "w-full bg-white/[0.03] border border-white/5 p-4 text-[10px] font-space text-white outline-none focus:border-primary/40 uppercase cursor-pointer", children: f.options.map((o) => (_jsx("option", { value: o.value, className: "bg-[#111]", children: o.label }, o.value))) })] }, f.label))) }) }) })) }), _jsx("div", { className: "relative", children: loading ? (_jsx(TableSkeleton, { rows: 10, cols: 7 })) : (_jsx(Table, { variant: "elite", columns: columns, data: data, onRowClick: handleRowClick, loading: false })) }), totalPages > 1 && (_jsxs("div", { className: "flex flex-col md:flex-row items-center justify-between gap-6 border-t border-white/5 pt-12", children: [_jsxs("div", { className: "text-[9px] font-space text-white/20 tracking-[0.2em] uppercase", children: ["Menampilkan ", startNo + 1, "\u2014", Math.min(startNo + limit, total), " dari", " ", total, " data"] }), _jsxs("div", { className: "flex items-center gap-6", children: [_jsx(Button, { variant: "elite", className: "!bg-white/5 !text-white/40 !text-[9px] font-space tracking-widest px-8 uppercase", disabled: page === 1, onClick: () => setPage((p) => p - 1), children: "Sebelumnya" }), _jsxs("div", { className: "flex items-center gap-3", children: [_jsx("span", { className: "text-[10px] font-space text-primary font-black", children: String(page).padStart(2, "0") }), _jsx("span", { className: "text-[10px] font-space text-white/10", children: "/" }), _jsx("span", { className: "text-[10px] font-space text-white/20", children: String(totalPages).padStart(2, "0") })] }), _jsx(Button, { variant: "elite", className: "!bg-white/5 !text-white/40 !text-[9px] font-space tracking-widest px-8 uppercase", disabled: page === totalPages, onClick: () => setPage((p) => p + 1), children: "Berikutnya" })] })] })), _jsx(Drawer, { variant: "elite", open: drawerOpen, onClose: () => {
+                            ].map((f) => (_jsxs("div", { className: "space-y-4", children: [_jsx("label", { className: "text-[9px] font-space font-black text-primary tracking-[0.3em] uppercase opacity-40", children: f.label }), _jsx("select", { value: f.value, onChange: (e) => f.setter(e.target.value), className: "w-full bg-white/[0.03] border border-white/5 p-4 text-[10px] font-space text-white outline-none focus:border-primary/40 uppercase cursor-pointer", children: f.options.map((o) => (_jsx("option", { value: o.value, className: "bg-[#111]", children: o.label }, o.value))) })] }, f.label))) }) }) })) }), _jsxs("div", { className: "relative", children: [loading ? (_jsx(TableSkeleton, { rows: 10, cols: 7 })) : (_jsx(Table, { variant: "elite", columns: columns, data: data, onRowClick: handleRowClick, loading: false })), !loading && data.length === 0 && (_jsx("div", { className: "mt-4 px-6 py-10 border border-border bg-card text-sm text-muted", children: "Belum ada data penduduk sesuai pencarian atau filter." }))] }), totalPages > 1 && (_jsxs("div", { className: "flex flex-col md:flex-row items-center justify-between gap-6 border-t border-white/5 pt-12", children: [_jsxs("div", { className: "text-[9px] font-space text-white/20 tracking-[0.2em] uppercase", children: ["Menampilkan ", startNo + 1, "\u2014", Math.min(startNo + limit, total), " dari", " ", total, " data"] }), _jsxs("div", { className: "flex items-center gap-6", children: [_jsx(Button, { variant: "elite", className: "!bg-white/5 !text-white/40 !text-[9px] font-space tracking-widest px-8 uppercase", disabled: page === 1, onClick: () => setPage((p) => p - 1), children: "Sebelumnya" }), _jsxs("div", { className: "flex items-center gap-3", children: [_jsx("span", { className: "text-[10px] font-space text-primary font-black", children: String(page).padStart(2, "0") }), _jsx("span", { className: "text-[10px] font-space text-white/10", children: "/" }), _jsx("span", { className: "text-[10px] font-space text-white/20", children: String(totalPages).padStart(2, "0") })] }), _jsx(Button, { variant: "elite", className: "!bg-white/5 !text-white/40 !text-[9px] font-space tracking-widest px-8 uppercase", disabled: page === totalPages, onClick: () => setPage((p) => p + 1), children: "Berikutnya" })] })] })), _jsx(Drawer, { variant: "elite", open: drawerOpen, onClose: () => {
                     setDrawerOpen(false);
                     setSelected(null);
                 }, title: "Detail Data Penduduk", children: selected && (_jsxs("div", { className: "space-y-12", children: [_jsxs("div", { className: "flex items-center gap-10 pb-12 border-b border-white/5", children: [_jsx("div", { className: "w-24 h-24 bg-white/[0.02] border border-white/5 flex items-center justify-center font-oswald font-bold text-5xl text-primary/40 shrink-0 pointer-events-none", children: selected.nama.charAt(0) }), _jsxs("div", { className: "space-y-2", children: [_jsx("div", { className: "text-4xl font-oswald font-bold text-white tracking-widest uppercase", children: selected.nama }), _jsx("div", { className: "text-[10px] font-space text-primary font-black tracking-[0.4em] uppercase", children: selected.nikMasked })] })] }), detailLoading ? (_jsx("div", { className: "space-y-8 animate-pulse", children: [1, 2, 3, 4].map((i) => (_jsx("div", { className: "h-20 bg-white/5" }, i))) })) : (_jsxs("div", { className: "space-y-16", children: [_jsx(DetailSection, { title: "Identitas Personal", icon: "::", items: [

@@ -24,10 +24,12 @@ export function SuratPage() {
     // Loading & Pagination
     const [loading, setLoading] = useState(false);
     const [dbStatus, setDbStatus] = useState("SYNCING");
+    const [pageError, setPageError] = useState("");
     const [page, setPage] = useState(1);
     const [, setTotal] = useState(0);
     const [statusFilter, setStatusFilter] = useState("ALL");
     const limit = 20;
+    const [actionNotice, setActionNotice] = useState(null);
     // UI States
     const [selected, setSelected] = useState(null);
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -60,11 +62,18 @@ export function SuratPage() {
     // Rejection State
     const [rejectionModal, setRejectionModal] = useState(false);
     const [rejectionText, setRejectionText] = useState("");
+    useEffect(() => {
+        if (!actionNotice)
+            return;
+        const timer = window.setTimeout(() => setActionNotice(null), 3500);
+        return () => window.clearTimeout(timer);
+    }, [actionNotice]);
     // ─── FETCHING DATA ────────────────────────────────────────────────────────
     const fetchSubmissions = async () => {
         if (!user)
             return;
         setLoading(true);
+        setPageError("");
         try {
             const res = await suratApi.list(user.tenantId, statusFilter, page, limit);
             if (res.success) {
@@ -74,10 +83,12 @@ export function SuratPage() {
             }
             else {
                 setDbStatus("ERROR");
+                setPageError(res.message || "Data surat belum dapat dimuat.");
             }
         }
-        catch {
+        catch (err) {
             setDbStatus("ERROR");
+            setPageError(err instanceof Error ? err.message : "Data surat belum dapat dimuat.");
         }
         setLoading(false);
     };
@@ -85,6 +96,7 @@ export function SuratPage() {
         if (!user)
             return;
         setLoading(true);
+        setPageError("");
         try {
             const res = await suratApi.templateList(user.tenantId);
             if (res.success) {
@@ -93,10 +105,14 @@ export function SuratPage() {
             }
             else {
                 setDbStatus("ERROR");
+                setPageError(res.message || "Template surat belum dapat dimuat.");
             }
         }
-        catch {
+        catch (err) {
             setDbStatus("ERROR");
+            setPageError(err instanceof Error
+                ? err.message
+                : "Template surat belum dapat dimuat.");
         }
         setLoading(false);
     };
@@ -104,6 +120,7 @@ export function SuratPage() {
         if (!user)
             return;
         setLoading(true);
+        setPageError("");
         // Arsip is basically SELESAI status ordered by nomor urut
         try {
             const res = await suratApi.list(user.tenantId, "SELESAI", page, limit);
@@ -114,52 +131,82 @@ export function SuratPage() {
             }
             else {
                 setDbStatus("ERROR");
+                setPageError(res.message || "Arsip surat belum dapat dimuat.");
             }
         }
-        catch {
+        catch (err) {
             setDbStatus("ERROR");
+            setPageError(err instanceof Error ? err.message : "Arsip surat belum dapat dimuat.");
         }
         setLoading(false);
     };
     useEffect(() => {
+        if (!user) {
+            setPageError("Sesi pengguna tidak ditemukan. Silakan login ulang.");
+            return;
+        }
         // Selalu ambil template untuk modal pengajuan
         fetchTemplates();
         if (activeTab === "LAYANAN")
             fetchSubmissions();
         else if (activeTab === "ARSIP")
             fetchArchive();
-    }, [activeTab, page, statusFilter]);
+    }, [activeTab, page, statusFilter, user]);
     // ─── MASTER TEMPLATE ACTIONS ──────────────────────────────────────────────
     const handleSaveTemplate = async () => {
         if (!user)
             return;
         setActionLoading(true);
-        let res;
-        if (templateForm.id) {
-            res = await suratApi.templateUpdate({
-                tenantId: user.tenantId,
-                id: templateForm.id,
-                name: templateForm.name,
-                code: templateForm.code,
-                description: templateForm.description,
-                dna: templateForm.dna,
-                updatedBy: user.id,
+        try {
+            let res;
+            if (templateForm.id) {
+                res = await suratApi.templateUpdate({
+                    tenantId: user.tenantId,
+                    id: templateForm.id,
+                    name: templateForm.name,
+                    code: templateForm.code,
+                    description: templateForm.description,
+                    dna: templateForm.dna,
+                    updatedBy: user.id,
+                });
+            }
+            else {
+                res = await suratApi.templateCreate({
+                    tenantId: user.tenantId,
+                    name: templateForm.name,
+                    code: templateForm.code,
+                    description: templateForm.description,
+                    dna: templateForm.dna,
+                    createdBy: user.id,
+                });
+            }
+            if (res.success) {
+                setModalOpen(false);
+                fetchTemplates();
+                setActionNotice({
+                    type: "success",
+                    message: templateForm.id
+                        ? "Template surat berhasil diperbarui."
+                        : "Template surat berhasil dibuat.",
+                });
+            }
+            else {
+                setActionNotice({
+                    type: "error",
+                    message: res.message || "Gagal menyimpan template surat.",
+                });
+            }
+        }
+        catch (err) {
+            setActionNotice({
+                type: "error",
+                message: err instanceof Error
+                    ? err.message
+                    : "Gagal menyimpan template surat.",
             });
         }
-        else {
-            res = await suratApi.templateCreate({
-                tenantId: user.tenantId,
-                name: templateForm.name,
-                code: templateForm.code,
-                description: templateForm.description,
-                dna: templateForm.dna,
-                createdBy: user.id,
-            });
-        }
-        setActionLoading(false);
-        if (res.success) {
-            setModalOpen(false);
-            fetchTemplates();
+        finally {
+            setActionLoading(false);
         }
     };
     const handleDeleteTemplate = async () => {
@@ -168,11 +215,33 @@ export function SuratPage() {
         if (!confirm("Apakah Anda yakin ingin menghapus jenis surat ini? Data lama mungkin akan terpengaruh."))
             return;
         setActionLoading(true);
-        const res = await suratApi.templateDelete(user.tenantId, templateForm.id, user.id);
-        setActionLoading(false);
-        if (res.success) {
-            setModalOpen(false);
-            fetchTemplates();
+        try {
+            const res = await suratApi.templateDelete(user.tenantId, templateForm.id, user.id);
+            if (res.success) {
+                setModalOpen(false);
+                fetchTemplates();
+                setActionNotice({
+                    type: "success",
+                    message: "Template surat berhasil dihapus.",
+                });
+            }
+            else {
+                setActionNotice({
+                    type: "error",
+                    message: res.message || "Gagal menghapus template surat.",
+                });
+            }
+        }
+        catch (err) {
+            setActionNotice({
+                type: "error",
+                message: err instanceof Error
+                    ? err.message
+                    : "Gagal menghapus template surat.",
+            });
+        }
+        finally {
+            setActionLoading(false);
         }
     };
     const handleExportTemplates = async () => {
@@ -182,6 +251,16 @@ export function SuratPage() {
         const res = await suratApi.templateExportCsv(user.tenantId, user.id);
         if (res.success && res.data.url) {
             window.open(res.data.url, "_blank");
+            setActionNotice({
+                type: "success",
+                message: "Ekspor template berhasil diproses.",
+            });
+        }
+        else {
+            setActionNotice({
+                type: "error",
+                message: res.message || "Gagal mengekspor template.",
+            });
         }
         setLoading(false);
     };
@@ -192,6 +271,16 @@ export function SuratPage() {
         const res = await suratApi.exportCsv(user.tenantId, statusFilter, user.id);
         if (res.success && res.data.url) {
             window.open(res.data.url, "_blank");
+            setActionNotice({
+                type: "success",
+                message: "Ekspor data surat berhasil diproses.",
+            });
+        }
+        else {
+            setActionNotice({
+                type: "error",
+                message: res.message || "Gagal mengekspor data surat.",
+            });
         }
         setLoading(false);
     };
@@ -207,8 +296,14 @@ export function SuratPage() {
                 .split("\n")
                 .map((l) => l.trim())
                 .filter((l) => l);
-            if (lines.length < 2)
+            if (lines.length < 2) {
+                setActionLoading(false);
+                setActionNotice({
+                    type: "error",
+                    message: "File CSV tidak valid atau tidak memiliki data.",
+                });
                 return;
+            }
             const headers = lines[0]
                 .split(",")
                 .map((h) => h.replace(/"/g, "").trim());
@@ -257,9 +352,18 @@ export function SuratPage() {
                     fetchTemplates();
                 else
                     fetchSubmissions();
+                setActionNotice({
+                    type: "success",
+                    message: type === "MASTER"
+                        ? "Impor template surat berhasil."
+                        : "Impor data surat berhasil.",
+                });
             }
             else {
-                alert("Gagal mengimpor data: " + res.message);
+                setActionNotice({
+                    type: "error",
+                    message: res.message || "Gagal mengimpor data surat.",
+                });
             }
         };
         reader.readAsText(file);
@@ -360,37 +464,57 @@ export function SuratPage() {
         if (!user)
             return;
         if (!docForm.templateId || !docForm.pendudukId) {
-            alert("Lengkapi data pemohon dan jenis surat.");
+            setActionNotice({
+                type: "error",
+                message: "Lengkapi data pemohon dan jenis surat.",
+            });
             return;
         }
         setWorkflowLoading(true);
-        const res = await suratApi.draftCreate({
-            tenantId: user.tenantId,
-            templateId: docForm.templateId,
-            pendudukId: docForm.pendudukId,
-            createdBy: user.id,
-            data: {
-                catatan: docForm.catatan,
-                dna: docForm.dnaValues,
-            },
-        });
-        setWorkflowLoading(false);
-        if (res.success) {
-            setModalOpen(false);
-            fetchSubmissions();
-            // Reset form
-            setDocForm({
-                templateId: "",
-                pendudukId: "",
-                pendudukSearch: "",
-                catatan: "",
-                dnaValues: {},
+        try {
+            const res = await suratApi.draftCreate({
+                tenantId: user.tenantId,
+                templateId: docForm.templateId,
+                pendudukId: docForm.pendudukId,
+                createdBy: user.id,
+                data: {
+                    catatan: docForm.catatan,
+                    dna: docForm.dnaValues,
+                },
             });
-            setFormStep(1);
-            setResidentData(null);
+            if (res.success) {
+                setModalOpen(false);
+                fetchSubmissions();
+                setActionNotice({
+                    type: "success",
+                    message: "Draft surat berhasil dibuat.",
+                });
+                // Reset form
+                setDocForm({
+                    templateId: "",
+                    pendudukId: "",
+                    pendudukSearch: "",
+                    catatan: "",
+                    dnaValues: {},
+                });
+                setFormStep(1);
+                setResidentData(null);
+            }
+            else {
+                setActionNotice({
+                    type: "error",
+                    message: res.message || "Gagal membuat draft surat.",
+                });
+            }
         }
-        else {
-            alert(res.message || "Gagal membuat dokumen");
+        catch (err) {
+            setActionNotice({
+                type: "error",
+                message: err instanceof Error ? err.message : "Gagal membuat draft surat.",
+            });
+        }
+        finally {
+            setWorkflowLoading(false);
         }
     };
     const addDnaField = () => {
@@ -409,57 +533,103 @@ export function SuratPage() {
         if (!user)
             return;
         setLoading(true);
-        const res = await suratApi.get(user.tenantId, row.id);
-        if (res.success) {
-            setSelected(res.data);
-            setDrawerOpen(true);
+        try {
+            const res = await suratApi.get(user.tenantId, row.id);
+            if (res.success) {
+                setSelected(res.data);
+                setDrawerOpen(true);
+            }
+            else {
+                setActionNotice({
+                    type: "error",
+                    message: res.message || "Gagal memuat detail surat.",
+                });
+            }
         }
-        setLoading(false);
+        catch (err) {
+            setActionNotice({
+                type: "error",
+                message: err instanceof Error ? err.message : "Gagal memuat detail surat.",
+            });
+        }
+        finally {
+            setLoading(false);
+        }
     };
     const handleWorkflow = async (action) => {
         if (!user || !selected)
             return;
         setWorkflowLoading(true);
-        let res;
-        if (action === "SUBMIT") {
-            res = await suratApi.submit(user.tenantId, selected.id, user.id);
-        }
-        else if (action === "VERIFY") {
-            res = await suratApi.verify({
-                tenantId: user.tenantId,
-                submissionId: selected.id,
-                verifiedBy: user.id,
-                verifiedByRole: user.role,
-                action: "APPROVE_VERIFY",
-            });
-        }
-        else if (action === "APPROVE") {
-            res = await suratApi.approve({
-                tenantId: user.tenantId,
-                submissionId: selected.id,
-                approvedBy: user.id,
-                approvedByRole: user.role,
-            });
-        }
-        else if (action === "REJECT") {
-            if (!rejectionText) {
-                setWorkflowLoading(false);
-                return;
+        try {
+            let res;
+            if (action === "SUBMIT") {
+                res = await suratApi.submit(user.tenantId, selected.id, user.id);
             }
-            res = await suratApi.verify({
-                tenantId: user.tenantId,
-                submissionId: selected.id,
-                verifiedBy: user.id,
-                verifiedByRole: user.role,
-                action: "REJECT",
-                catatan: rejectionText,
+            else if (action === "VERIFY") {
+                res = await suratApi.verify({
+                    tenantId: user.tenantId,
+                    submissionId: selected.id,
+                    verifiedBy: user.id,
+                    verifiedByRole: user.role,
+                    action: "APPROVE_VERIFY",
+                });
+            }
+            else if (action === "APPROVE") {
+                res = await suratApi.approve({
+                    tenantId: user.tenantId,
+                    submissionId: selected.id,
+                    approvedBy: user.id,
+                    approvedByRole: user.role,
+                });
+            }
+            else if (action === "REJECT") {
+                if (!rejectionText.trim()) {
+                    setActionNotice({
+                        type: "error",
+                        message: "Alasan penolakan wajib diisi.",
+                    });
+                    return;
+                }
+                res = await suratApi.verify({
+                    tenantId: user.tenantId,
+                    submissionId: selected.id,
+                    verifiedBy: user.id,
+                    verifiedByRole: user.role,
+                    action: "REJECT",
+                    catatan: rejectionText,
+                });
+            }
+            if (res?.success) {
+                setDrawerOpen(false);
+                setRejectionModal(false);
+                setRejectionText("");
+                fetchSubmissions();
+                fetchArchive();
+                const workflowMessage = {
+                    SUBMIT: "Surat berhasil dikirim ke tahap verifikasi.",
+                    VERIFY: "Surat berhasil diverifikasi.",
+                    APPROVE: "Surat berhasil disetujui dan diterbitkan.",
+                    REJECT: "Pengajuan surat berhasil ditolak.",
+                };
+                setActionNotice({ type: "success", message: workflowMessage[action] });
+            }
+            else {
+                setActionNotice({
+                    type: "error",
+                    message: res?.message || "Proses alur surat gagal dijalankan.",
+                });
+            }
+        }
+        catch (err) {
+            setActionNotice({
+                type: "error",
+                message: err instanceof Error
+                    ? err.message
+                    : "Proses alur surat gagal dijalankan.",
             });
         }
-        setWorkflowLoading(false);
-        if (res.success) {
-            setDrawerOpen(false);
-            setRejectionModal(false);
-            fetchSubmissions();
+        finally {
+            setWorkflowLoading(false);
         }
     };
     // ─── RENDERING COLUMNS ───────────────────────────────────────────────────
@@ -578,14 +748,16 @@ export function SuratPage() {
                                             });
                                             setModalType("MANAGE_TEMPLATE");
                                             setModalOpen(true);
-                                        }, children: [_jsx("span", { className: "text-primary mr-2", children: "+" }), " Tambah Template"] })] }))] })] }), _jsx("div", { className: "flex bg-[#0A0A0A] p-2 rounded-none border border-white/5 w-fit shadow-inner", children: [
+                                        }, children: [_jsx("span", { className: "text-primary mr-2", children: "+" }), " Tambah Template"] })] }))] })] }), pageError && (_jsx("div", { className: "px-5 py-4 border border-[#f3b3b3] bg-[#fff3f3] text-[#8a1f1f] text-sm", children: pageError })), actionNotice && (_jsx("div", { className: `px-5 py-4 border text-sm ${actionNotice.type === "success"
+                    ? "border-[#b6e4c2] bg-[#eefcf2] text-[#1f6f36]"
+                    : "border-[#f3b3b3] bg-[#fff3f3] text-[#8a1f1f]"}`, children: actionNotice.message })), _jsx("div", { className: "flex bg-[#0A0A0A] p-2 rounded-none border border-white/5 w-fit shadow-inner", children: [
                     { id: "LAYANAN", label: "Surat Masuk", icon: "::" },
                     { id: "ARSIP", label: "Arsip Surat", icon: "::" },
                     { id: "MASTER", label: "Template Surat", icon: "::" },
                 ].map((t) => (_jsxs("button", { onClick: () => {
                         setActiveTab(t.id);
                         setPage(1);
-                    }, className: `px-10 py-5 rounded-none font-space text-[10px] font-black tracking-[0.3em] transition-all flex items-center gap-4 uppercase ${activeTab === t.id ? "bg-primary text-white shadow-[0_0_30px_rgba(255,127,17,0.2)]" : "text-white/20 hover:text-white hover:bg-white/[0.02]"}`, children: [_jsx("span", { className: activeTab === t.id ? "text-white" : "text-primary/40", children: t.icon }), " ", t.label] }, t.id))) }), _jsxs("div", { className: "space-y-10", children: [activeTab === "LAYANAN" && (_jsxs(_Fragment, { children: [_jsx("div", { className: "flex gap-4 overflow-x-auto pb-4 scrollbar-hide border-b border-white/5", children: STATUS_FILTERS.map((f) => (_jsx("button", { onClick: () => setStatusFilter(f.value), className: `px-8 py-3 rounded-none text-[9px] font-space font-bold tracking-[0.3em] transition-all ${statusFilter === f.value ? "bg-white text-black underline underline-offset-8 decoration-primary decoration-2" : "text-white/20 hover:text-white"}`, children: f.label.toUpperCase() }, f.value))) }), _jsx(Table, { variant: "elite", columns: submissionColumns, data: submissions, loading: loading, onRowClick: handleRowClick })] })), activeTab === "MASTER" && (_jsx(Table, { variant: "elite", columns: masterColumns, data: templates, loading: loading })), activeTab === "ARSIP" && (_jsx(Table, { variant: "elite", columns: archiveColumns, data: archive, loading: loading, onRowClick: handleRowClick }))] }), _jsx(Modal, { variant: "elite", open: modalOpen && modalType === "MANAGE_TEMPLATE", onClose: () => setModalOpen(false), title: "PENGATURAN JENIS SURAT", children: _jsxs("div", { className: "space-y-8 min-w-[600px]", children: [_jsxs("div", { className: "grid grid-cols-2 gap-8", children: [_jsxs("div", { className: "space-y-4", children: [_jsx("label", { className: "text-[10px] font-space font-black tracking-[0.3em] text-primary uppercase", children: ":: NAMA_TEMPLATE" }), _jsx("input", { type: "text", value: templateForm.name, onChange: (e) => setTemplateForm((p) => ({ ...p, name: e.target.value })), className: "w-full bg-white/[0.03] border border-white/10 p-5 text-white outline-none focus:border-primary font-oswald text-xl uppercase tracking-wider transition-all", placeholder: "E.G. SURAT_KETERANGAN_USAHA" })] }), _jsxs("div", { className: "space-y-4", children: [_jsx("label", { className: "text-[10px] font-space font-black tracking-[0.3em] text-primary uppercase", children: ":: KODE_INTERNAL" }), _jsx("input", { type: "text", value: templateForm.code, onChange: (e) => setTemplateForm((p) => ({ ...p, code: e.target.value })), className: "w-full bg-white/[0.03] border border-white/10 p-5 text-white outline-none focus:border-primary font-space text-sm font-black tracking-[0.2em] uppercase transition-all", placeholder: "E.G. SKU" })] })] }), _jsxs("div", { className: "space-y-4", children: [_jsx("label", { className: "text-[10px] font-space font-black tracking-[0.3em] text-primary uppercase", children: ":: DESKRIPSI_PROTOKOL" }), _jsx("textarea", { value: templateForm.description, onChange: (e) => setTemplateForm((p) => ({ ...p, description: e.target.value })), className: "w-full bg-white/[0.03] border border-white/10 p-5 text-white outline-none focus:border-primary font-oswald tracking-wide leading-relaxed", rows: 2 })] }), _jsxs("div", { className: "space-y-6 pt-8 border-t border-white/5", children: [_jsxs("div", { className: "flex justify-between items-center", children: [_jsx("label", { className: "text-[10px] font-black tracking-[0.4em] text-white/40 uppercase", children: "KONFIGURASI DNA (FIELD DINAMIS)" }), _jsx(Button, { variant: "elite", className: "!py-1 !text-[8px]", onClick: addDnaField, children: "+ TAMBAH FIELD" })] }), _jsx("div", { className: "space-y-4 max-h-[300px] overflow-y-auto pr-4 scrollbar-thin", children: templateForm.dna.map((field, idx) => (_jsxs("div", { className: "flex gap-4 items-end bg-white/[0.02] p-5 border border-white/5 rounded-none group hover:border-primary/20 transition-all", children: [_jsxs("div", { className: "flex-1 space-y-3", children: [_jsx("p", { className: "text-[9px] font-space font-black opacity-20 tracking-widest uppercase", children: ":: FIELD_ID" }), _jsx("input", { type: "text", value: field.name, onChange: (e) => updateDnaField(idx, "name", e.target.value), className: "w-full bg-transparent border-b border-white/10 text-[10px] font-space font-bold py-2 outline-none focus:border-primary uppercase tracking-widest", placeholder: "NAMA_USAHA" })] }), _jsxs("div", { className: "flex-1 space-y-3", children: [_jsx("p", { className: "text-[9px] font-space font-black opacity-20 tracking-widest uppercase", children: ":: DISPLAY_LABEL" }), _jsx("input", { type: "text", value: field.label, onChange: (e) => updateDnaField(idx, "label", e.target.value), className: "w-full bg-transparent border-b border-white/10 text-[10px] font-oswald py-2 outline-none focus:border-primary uppercase tracking-wide", placeholder: "NAMA USAHA" })] }), _jsxs("div", { className: "w-40 space-y-3", children: [_jsx("p", { className: "text-[9px] font-space font-black opacity-20 tracking-widest uppercase", children: ":: CLASS" }), _jsxs("select", { value: field.category || "", onChange: (e) => updateDnaField(idx, "category", e.target.value), className: "w-full bg-transparent border-b border-white/10 text-[10px] font-space font-bold py-2 outline-none focus:border-primary uppercase cursor-pointer", children: [_jsx("option", { value: "", children: "UNCATEGORIZED" }), _jsx("option", { value: "IDENTITAS", children: "IDENTITAS" }), _jsx("option", { value: "USAHA", children: "USAHA" }), _jsx("option", { value: "KEPERLUAN", children: "KEPERLUAN" }), _jsx("option", { value: "ALAMAT", children: "ALAMAT" }), _jsx("option", { value: "PERNYATAAN", children: "PERNYATAAN" })] })] }), _jsxs("div", { className: "w-40 space-y-3", children: [_jsx("p", { className: "text-[9px] font-space font-black opacity-20 tracking-widest uppercase", children: ":: TYPE" }), _jsxs("select", { value: field.type, onChange: (e) => updateDnaField(idx, "type", e.target.value), className: "w-full bg-transparent border-b border-white/10 text-[10px] font-space font-bold py-2 outline-none focus:border-primary uppercase cursor-pointer", children: [_jsx("option", { value: "text", children: "Teks" }), _jsx("option", { value: "number", children: "Angka" }), _jsx("option", { value: "date", children: "Tanggal" }), _jsx("option", { value: "dropdown", children: "Pilihan" })] }), field.type === "dropdown" && (_jsx("input", { type: "text", placeholder: "Pilihan (contoh: A, B, C)", value: field.options?.join(", ") || "", onChange: (e) => updateDnaField(idx, "options", e.target.value.split(",").map((o) => o.trim())), className: "w-full bg-transparent mt-2 text-[8px] text-primary font-space tracking-widest uppercase" }))] }), _jsx(Button, { variant: "elite", className: "!bg-red-500/10 !text-red-500 !px-4 !py-3 border border-red-500/20 hover:!bg-red-500 hover:!text-white", onClick: () => setTemplateForm((p) => ({
+                    }, className: `px-10 py-5 rounded-none font-space text-[10px] font-black tracking-[0.3em] transition-all flex items-center gap-4 uppercase ${activeTab === t.id ? "bg-primary text-white shadow-[0_0_30px_rgba(255,127,17,0.2)]" : "text-white/20 hover:text-white hover:bg-white/[0.02]"}`, children: [_jsx("span", { className: activeTab === t.id ? "text-white" : "text-primary/40", children: t.icon }), " ", t.label] }, t.id))) }), _jsxs("div", { className: "space-y-10", children: [activeTab === "LAYANAN" && (_jsxs(_Fragment, { children: [_jsx("div", { className: "flex gap-4 overflow-x-auto pb-4 scrollbar-hide border-b border-white/5", children: STATUS_FILTERS.map((f) => (_jsx("button", { onClick: () => setStatusFilter(f.value), className: `px-8 py-3 rounded-none text-[9px] font-space font-bold tracking-[0.3em] transition-all ${statusFilter === f.value ? "bg-white text-black underline underline-offset-8 decoration-primary decoration-2" : "text-white/20 hover:text-white"}`, children: f.label.toUpperCase() }, f.value))) }), _jsx(Table, { variant: "elite", columns: submissionColumns, data: submissions, loading: loading, onRowClick: handleRowClick }), !loading && submissions.length === 0 && (_jsx("div", { className: "px-6 py-10 border border-border bg-card text-sm text-muted", children: "Belum ada data surat untuk filter ini." }))] })), activeTab === "MASTER" && (_jsxs(_Fragment, { children: [_jsx(Table, { variant: "elite", columns: masterColumns, data: templates, loading: loading }), !loading && templates.length === 0 && (_jsx("div", { className: "px-6 py-10 border border-border bg-card text-sm text-muted", children: "Belum ada template surat. Tambahkan template terlebih dahulu." }))] })), activeTab === "ARSIP" && (_jsxs(_Fragment, { children: [_jsx(Table, { variant: "elite", columns: archiveColumns, data: archive, loading: loading, onRowClick: handleRowClick }), !loading && archive.length === 0 && (_jsx("div", { className: "px-6 py-10 border border-border bg-card text-sm text-muted", children: "Arsip surat belum tersedia." }))] }))] }), _jsx(Modal, { variant: "elite", open: modalOpen && modalType === "MANAGE_TEMPLATE", onClose: () => setModalOpen(false), title: "PENGATURAN JENIS SURAT", children: _jsxs("div", { className: "space-y-8 min-w-[600px]", children: [_jsxs("div", { className: "grid grid-cols-2 gap-8", children: [_jsxs("div", { className: "space-y-4", children: [_jsx("label", { className: "text-[10px] font-space font-black tracking-[0.3em] text-primary uppercase", children: ":: NAMA_TEMPLATE" }), _jsx("input", { type: "text", value: templateForm.name, onChange: (e) => setTemplateForm((p) => ({ ...p, name: e.target.value })), className: "w-full bg-white/[0.03] border border-white/10 p-5 text-white outline-none focus:border-primary font-oswald text-xl uppercase tracking-wider transition-all", placeholder: "E.G. SURAT_KETERANGAN_USAHA" })] }), _jsxs("div", { className: "space-y-4", children: [_jsx("label", { className: "text-[10px] font-space font-black tracking-[0.3em] text-primary uppercase", children: ":: KODE_INTERNAL" }), _jsx("input", { type: "text", value: templateForm.code, onChange: (e) => setTemplateForm((p) => ({ ...p, code: e.target.value })), className: "w-full bg-white/[0.03] border border-white/10 p-5 text-white outline-none focus:border-primary font-space text-sm font-black tracking-[0.2em] uppercase transition-all", placeholder: "E.G. SKU" })] })] }), _jsxs("div", { className: "space-y-4", children: [_jsx("label", { className: "text-[10px] font-space font-black tracking-[0.3em] text-primary uppercase", children: ":: DESKRIPSI_PROTOKOL" }), _jsx("textarea", { value: templateForm.description, onChange: (e) => setTemplateForm((p) => ({ ...p, description: e.target.value })), className: "w-full bg-white/[0.03] border border-white/10 p-5 text-white outline-none focus:border-primary font-oswald tracking-wide leading-relaxed", rows: 2 })] }), _jsxs("div", { className: "space-y-6 pt-8 border-t border-white/5", children: [_jsxs("div", { className: "flex justify-between items-center", children: [_jsx("label", { className: "text-[10px] font-black tracking-[0.4em] text-white/40 uppercase", children: "KONFIGURASI DNA (FIELD DINAMIS)" }), _jsx(Button, { variant: "elite", className: "!py-1 !text-[8px]", onClick: addDnaField, children: "+ TAMBAH FIELD" })] }), _jsx("div", { className: "space-y-4 max-h-[300px] overflow-y-auto pr-4 scrollbar-thin", children: templateForm.dna.map((field, idx) => (_jsxs("div", { className: "flex gap-4 items-end bg-white/[0.02] p-5 border border-white/5 rounded-none group hover:border-primary/20 transition-all", children: [_jsxs("div", { className: "flex-1 space-y-3", children: [_jsx("p", { className: "text-[9px] font-space font-black opacity-20 tracking-widest uppercase", children: ":: FIELD_ID" }), _jsx("input", { type: "text", value: field.name, onChange: (e) => updateDnaField(idx, "name", e.target.value), className: "w-full bg-transparent border-b border-white/10 text-[10px] font-space font-bold py-2 outline-none focus:border-primary uppercase tracking-widest", placeholder: "NAMA_USAHA" })] }), _jsxs("div", { className: "flex-1 space-y-3", children: [_jsx("p", { className: "text-[9px] font-space font-black opacity-20 tracking-widest uppercase", children: ":: DISPLAY_LABEL" }), _jsx("input", { type: "text", value: field.label, onChange: (e) => updateDnaField(idx, "label", e.target.value), className: "w-full bg-transparent border-b border-white/10 text-[10px] font-oswald py-2 outline-none focus:border-primary uppercase tracking-wide", placeholder: "NAMA USAHA" })] }), _jsxs("div", { className: "w-40 space-y-3", children: [_jsx("p", { className: "text-[9px] font-space font-black opacity-20 tracking-widest uppercase", children: ":: CLASS" }), _jsxs("select", { value: field.category || "", onChange: (e) => updateDnaField(idx, "category", e.target.value), className: "w-full bg-transparent border-b border-white/10 text-[10px] font-space font-bold py-2 outline-none focus:border-primary uppercase cursor-pointer", children: [_jsx("option", { value: "", children: "UNCATEGORIZED" }), _jsx("option", { value: "IDENTITAS", children: "IDENTITAS" }), _jsx("option", { value: "USAHA", children: "USAHA" }), _jsx("option", { value: "KEPERLUAN", children: "KEPERLUAN" }), _jsx("option", { value: "ALAMAT", children: "ALAMAT" }), _jsx("option", { value: "PERNYATAAN", children: "PERNYATAAN" })] })] }), _jsxs("div", { className: "w-40 space-y-3", children: [_jsx("p", { className: "text-[9px] font-space font-black opacity-20 tracking-widest uppercase", children: ":: TYPE" }), _jsxs("select", { value: field.type, onChange: (e) => updateDnaField(idx, "type", e.target.value), className: "w-full bg-transparent border-b border-white/10 text-[10px] font-space font-bold py-2 outline-none focus:border-primary uppercase cursor-pointer", children: [_jsx("option", { value: "text", children: "Teks" }), _jsx("option", { value: "number", children: "Angka" }), _jsx("option", { value: "date", children: "Tanggal" }), _jsx("option", { value: "dropdown", children: "Pilihan" })] }), field.type === "dropdown" && (_jsx("input", { type: "text", placeholder: "Pilihan (contoh: A, B, C)", value: field.options?.join(", ") || "", onChange: (e) => updateDnaField(idx, "options", e.target.value.split(",").map((o) => o.trim())), className: "w-full bg-transparent mt-2 text-[8px] text-primary font-space tracking-widest uppercase" }))] }), _jsx(Button, { variant: "elite", className: "!bg-red-500/10 !text-red-500 !px-4 !py-3 border border-red-500/20 hover:!bg-red-500 hover:!text-white", onClick: () => setTemplateForm((p) => ({
                                                     ...p,
                                                     dna: p.dna.filter((_, i) => i !== idx),
                                                 })), children: "\u00D7" })] }, idx))) })] }), _jsxs("div", { className: "flex gap-4 pt-6 border-t border-white/5", children: [templateForm.id && (_jsx(Button, { variant: "elite", className: "!bg-red-500/10 !text-red-500", onClick: handleDeleteTemplate, children: "HAPUS JENIS SURAT" })), _jsx(Button, { variant: "elite", className: "flex-1 !bg-[#FF7F11]", onClick: handleSaveTemplate, loading: actionLoading, children: "Simpan Perubahan Template" })] })] }) }), _jsx(Modal, { variant: "elite", open: modalOpen && modalType === "CREATE_DOC", onClose: () => {

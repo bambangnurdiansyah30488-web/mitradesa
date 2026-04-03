@@ -43,10 +43,15 @@ export function SuratPage() {
   const [dbStatus, setDbStatus] = useState<"SYNCING" | "CONNECTED" | "ERROR">(
     "SYNCING",
   );
+  const [pageError, setPageError] = useState("");
   const [page, setPage] = useState(1);
   const [, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const limit = 20;
+  const [actionNotice, setActionNotice] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   // UI States
   const [selected, setSelected] = useState<any>(null);
@@ -87,11 +92,18 @@ export function SuratPage() {
   const [rejectionModal, setRejectionModal] = useState(false);
   const [rejectionText, setRejectionText] = useState("");
 
+  useEffect(() => {
+    if (!actionNotice) return;
+    const timer = window.setTimeout(() => setActionNotice(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [actionNotice]);
+
   // ─── FETCHING DATA ────────────────────────────────────────────────────────
 
   const fetchSubmissions = async () => {
     if (!user) return;
     setLoading(true);
+    setPageError("");
     try {
       const res = await suratApi.list(user.tenantId, statusFilter, page, limit);
       if (res.success) {
@@ -100,9 +112,13 @@ export function SuratPage() {
         setDbStatus("CONNECTED");
       } else {
         setDbStatus("ERROR");
+        setPageError(res.message || "Data surat belum dapat dimuat.");
       }
-    } catch {
+    } catch (err) {
       setDbStatus("ERROR");
+      setPageError(
+        err instanceof Error ? err.message : "Data surat belum dapat dimuat.",
+      );
     }
     setLoading(false);
   };
@@ -110,6 +126,7 @@ export function SuratPage() {
   const fetchTemplates = async () => {
     if (!user) return;
     setLoading(true);
+    setPageError("");
     try {
       const res = await suratApi.templateList(user.tenantId);
       if (res.success) {
@@ -117,9 +134,15 @@ export function SuratPage() {
         setDbStatus("CONNECTED");
       } else {
         setDbStatus("ERROR");
+        setPageError(res.message || "Template surat belum dapat dimuat.");
       }
-    } catch {
+    } catch (err) {
       setDbStatus("ERROR");
+      setPageError(
+        err instanceof Error
+          ? err.message
+          : "Template surat belum dapat dimuat.",
+      );
     }
     setLoading(false);
   };
@@ -127,6 +150,7 @@ export function SuratPage() {
   const fetchArchive = async () => {
     if (!user) return;
     setLoading(true);
+    setPageError("");
     // Arsip is basically SELESAI status ordered by nomor urut
     try {
       const res = await suratApi.list(user.tenantId, "SELESAI", page, limit);
@@ -136,51 +160,83 @@ export function SuratPage() {
         setDbStatus("CONNECTED");
       } else {
         setDbStatus("ERROR");
+        setPageError(res.message || "Arsip surat belum dapat dimuat.");
       }
-    } catch {
+    } catch (err) {
       setDbStatus("ERROR");
+      setPageError(
+        err instanceof Error ? err.message : "Arsip surat belum dapat dimuat.",
+      );
     }
     setLoading(false);
   };
 
   useEffect(() => {
+    if (!user) {
+      setPageError("Sesi pengguna tidak ditemukan. Silakan login ulang.");
+      return;
+    }
+
     // Selalu ambil template untuk modal pengajuan
     fetchTemplates();
 
     if (activeTab === "LAYANAN") fetchSubmissions();
     else if (activeTab === "ARSIP") fetchArchive();
-  }, [activeTab, page, statusFilter]);
+  }, [activeTab, page, statusFilter, user]);
 
   // ─── MASTER TEMPLATE ACTIONS ──────────────────────────────────────────────
 
   const handleSaveTemplate = async () => {
     if (!user) return;
     setActionLoading(true);
-    let res: any;
-    if (templateForm.id) {
-      res = await suratApi.templateUpdate({
-        tenantId: user.tenantId,
-        id: templateForm.id,
-        name: templateForm.name,
-        code: templateForm.code,
-        description: templateForm.description,
-        dna: templateForm.dna,
-        updatedBy: user.id,
+    try {
+      let res: any;
+      if (templateForm.id) {
+        res = await suratApi.templateUpdate({
+          tenantId: user.tenantId,
+          id: templateForm.id,
+          name: templateForm.name,
+          code: templateForm.code,
+          description: templateForm.description,
+          dna: templateForm.dna,
+          updatedBy: user.id,
+        });
+      } else {
+        res = await suratApi.templateCreate({
+          tenantId: user.tenantId,
+          name: templateForm.name,
+          code: templateForm.code,
+          description: templateForm.description,
+          dna: templateForm.dna,
+          createdBy: user.id,
+        });
+      }
+
+      if (res.success) {
+        setModalOpen(false);
+        fetchTemplates();
+        setActionNotice({
+          type: "success",
+          message: templateForm.id
+            ? "Template surat berhasil diperbarui."
+            : "Template surat berhasil dibuat.",
+        });
+      } else {
+        setActionNotice({
+          type: "error",
+          message: res.message || "Gagal menyimpan template surat.",
+        });
+      }
+    } catch (err) {
+      setActionNotice({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Gagal menyimpan template surat.",
       });
-    } else {
-      res = await suratApi.templateCreate({
-        tenantId: user.tenantId,
-        name: templateForm.name,
-        code: templateForm.code,
-        description: templateForm.description,
-        dna: templateForm.dna,
-        createdBy: user.id,
-      });
-    }
-    setActionLoading(false);
-    if (res.success) {
-      setModalOpen(false);
-      fetchTemplates();
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -193,15 +249,35 @@ export function SuratPage() {
     )
       return;
     setActionLoading(true);
-    const res = await suratApi.templateDelete(
-      user.tenantId,
-      templateForm.id,
-      user.id,
-    );
-    setActionLoading(false);
-    if (res.success) {
-      setModalOpen(false);
-      fetchTemplates();
+    try {
+      const res = await suratApi.templateDelete(
+        user.tenantId,
+        templateForm.id,
+        user.id,
+      );
+      if (res.success) {
+        setModalOpen(false);
+        fetchTemplates();
+        setActionNotice({
+          type: "success",
+          message: "Template surat berhasil dihapus.",
+        });
+      } else {
+        setActionNotice({
+          type: "error",
+          message: res.message || "Gagal menghapus template surat.",
+        });
+      }
+    } catch (err) {
+      setActionNotice({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Gagal menghapus template surat.",
+      });
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -211,6 +287,15 @@ export function SuratPage() {
     const res = await suratApi.templateExportCsv(user.tenantId, user.id);
     if (res.success && (res as any).data.url) {
       window.open((res as any).data.url, "_blank");
+      setActionNotice({
+        type: "success",
+        message: "Ekspor template berhasil diproses.",
+      });
+    } else {
+      setActionNotice({
+        type: "error",
+        message: (res as any).message || "Gagal mengekspor template.",
+      });
     }
     setLoading(false);
   };
@@ -221,6 +306,15 @@ export function SuratPage() {
     const res = await suratApi.exportCsv(user.tenantId, statusFilter, user.id);
     if (res.success && (res as any).data.url) {
       window.open((res as any).data.url, "_blank");
+      setActionNotice({
+        type: "success",
+        message: "Ekspor data surat berhasil diproses.",
+      });
+    } else {
+      setActionNotice({
+        type: "error",
+        message: (res as any).message || "Gagal mengekspor data surat.",
+      });
     }
     setLoading(false);
   };
@@ -239,7 +333,14 @@ export function SuratPage() {
         .split("\n")
         .map((l) => l.trim())
         .filter((l) => l);
-      if (lines.length < 2) return;
+      if (lines.length < 2) {
+        setActionLoading(false);
+        setActionNotice({
+          type: "error",
+          message: "File CSV tidak valid atau tidak memiliki data.",
+        });
+        return;
+      }
 
       const headers = lines[0]
         .split(",")
@@ -286,8 +387,18 @@ export function SuratPage() {
         setImportResult((res as any).data);
         if (type === "MASTER") fetchTemplates();
         else fetchSubmissions();
+        setActionNotice({
+          type: "success",
+          message:
+            type === "MASTER"
+              ? "Impor template surat berhasil."
+              : "Impor data surat berhasil.",
+        });
       } else {
-        alert("Gagal mengimpor data: " + (res as any).message);
+        setActionNotice({
+          type: "error",
+          message: (res as any).message || "Gagal mengimpor data surat.",
+        });
       }
     };
     reader.readAsText(file);
@@ -394,36 +505,55 @@ export function SuratPage() {
   const handleCreateDoc = async () => {
     if (!user) return;
     if (!docForm.templateId || !docForm.pendudukId) {
-      alert("Lengkapi data pemohon dan jenis surat.");
+      setActionNotice({
+        type: "error",
+        message: "Lengkapi data pemohon dan jenis surat.",
+      });
       return;
     }
     setWorkflowLoading(true);
-    const res = await suratApi.draftCreate({
-      tenantId: user.tenantId,
-      templateId: docForm.templateId,
-      pendudukId: docForm.pendudukId,
-      createdBy: user.id,
-      data: {
-        catatan: docForm.catatan,
-        dna: docForm.dnaValues,
-      },
-    });
-    setWorkflowLoading(false);
-    if (res.success) {
-      setModalOpen(false);
-      fetchSubmissions();
-      // Reset form
-      setDocForm({
-        templateId: "",
-        pendudukId: "",
-        pendudukSearch: "",
-        catatan: "",
-        dnaValues: {},
+    try {
+      const res = await suratApi.draftCreate({
+        tenantId: user.tenantId,
+        templateId: docForm.templateId,
+        pendudukId: docForm.pendudukId,
+        createdBy: user.id,
+        data: {
+          catatan: docForm.catatan,
+          dna: docForm.dnaValues,
+        },
       });
-      setFormStep(1);
-      setResidentData(null);
-    } else {
-      alert((res as any).message || "Gagal membuat dokumen");
+      if (res.success) {
+        setModalOpen(false);
+        fetchSubmissions();
+        setActionNotice({
+          type: "success",
+          message: "Draft surat berhasil dibuat.",
+        });
+        // Reset form
+        setDocForm({
+          templateId: "",
+          pendudukId: "",
+          pendudukSearch: "",
+          catatan: "",
+          dnaValues: {},
+        });
+        setFormStep(1);
+        setResidentData(null);
+      } else {
+        setActionNotice({
+          type: "error",
+          message: (res as any).message || "Gagal membuat draft surat.",
+        });
+      }
+    } catch (err) {
+      setActionNotice({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Gagal membuat draft surat.",
+      });
+    } finally {
+      setWorkflowLoading(false);
     }
   };
 
@@ -445,12 +575,26 @@ export function SuratPage() {
   const handleRowClick = async (row: any) => {
     if (!user) return;
     setLoading(true);
-    const res = await suratApi.get(user.tenantId, row.id);
-    if (res.success) {
-      setSelected((res as any).data);
-      setDrawerOpen(true);
+    try {
+      const res = await suratApi.get(user.tenantId, row.id);
+      if (res.success) {
+        setSelected((res as any).data);
+        setDrawerOpen(true);
+      } else {
+        setActionNotice({
+          type: "error",
+          message: res.message || "Gagal memuat detail surat.",
+        });
+      }
+    } catch (err) {
+      setActionNotice({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Gagal memuat detail surat.",
+      });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleWorkflow = async (
@@ -458,43 +602,72 @@ export function SuratPage() {
   ) => {
     if (!user || !selected) return;
     setWorkflowLoading(true);
-    let res: any;
-    if (action === "SUBMIT") {
-      res = await suratApi.submit(user.tenantId, selected.id, user.id);
-    } else if (action === "VERIFY") {
-      res = await suratApi.verify({
-        tenantId: user.tenantId,
-        submissionId: selected.id,
-        verifiedBy: user.id,
-        verifiedByRole: user.role,
-        action: "APPROVE_VERIFY",
-      });
-    } else if (action === "APPROVE") {
-      res = await suratApi.approve({
-        tenantId: user.tenantId,
-        submissionId: selected.id,
-        approvedBy: user.id,
-        approvedByRole: user.role,
-      });
-    } else if (action === "REJECT") {
-      if (!rejectionText) {
-        setWorkflowLoading(false);
-        return;
+    try {
+      let res: any;
+      if (action === "SUBMIT") {
+        res = await suratApi.submit(user.tenantId, selected.id, user.id);
+      } else if (action === "VERIFY") {
+        res = await suratApi.verify({
+          tenantId: user.tenantId,
+          submissionId: selected.id,
+          verifiedBy: user.id,
+          verifiedByRole: user.role,
+          action: "APPROVE_VERIFY",
+        });
+      } else if (action === "APPROVE") {
+        res = await suratApi.approve({
+          tenantId: user.tenantId,
+          submissionId: selected.id,
+          approvedBy: user.id,
+          approvedByRole: user.role,
+        });
+      } else if (action === "REJECT") {
+        if (!rejectionText.trim()) {
+          setActionNotice({
+            type: "error",
+            message: "Alasan penolakan wajib diisi.",
+          });
+          return;
+        }
+        res = await suratApi.verify({
+          tenantId: user.tenantId,
+          submissionId: selected.id,
+          verifiedBy: user.id,
+          verifiedByRole: user.role,
+          action: "REJECT",
+          catatan: rejectionText,
+        });
       }
-      res = await suratApi.verify({
-        tenantId: user.tenantId,
-        submissionId: selected.id,
-        verifiedBy: user.id,
-        verifiedByRole: user.role,
-        action: "REJECT",
-        catatan: rejectionText,
+
+      if (res?.success) {
+        setDrawerOpen(false);
+        setRejectionModal(false);
+        setRejectionText("");
+        fetchSubmissions();
+        fetchArchive();
+        const workflowMessage: Record<string, string> = {
+          SUBMIT: "Surat berhasil dikirim ke tahap verifikasi.",
+          VERIFY: "Surat berhasil diverifikasi.",
+          APPROVE: "Surat berhasil disetujui dan diterbitkan.",
+          REJECT: "Pengajuan surat berhasil ditolak.",
+        };
+        setActionNotice({ type: "success", message: workflowMessage[action] });
+      } else {
+        setActionNotice({
+          type: "error",
+          message: res?.message || "Proses alur surat gagal dijalankan.",
+        });
+      }
+    } catch (err) {
+      setActionNotice({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Proses alur surat gagal dijalankan.",
       });
-    }
-    setWorkflowLoading(false);
-    if (res.success) {
-      setDrawerOpen(false);
-      setRejectionModal(false);
-      fetchSubmissions();
+    } finally {
+      setWorkflowLoading(false);
     }
   };
 
@@ -779,6 +952,24 @@ export function SuratPage() {
       </div>
 
       {/* ─── TAB NAVIGATION ─── */}
+      {pageError && (
+        <div className="px-5 py-4 border border-[#f3b3b3] bg-[#fff3f3] text-[#8a1f1f] text-sm">
+          {pageError}
+        </div>
+      )}
+
+      {actionNotice && (
+        <div
+          className={`px-5 py-4 border text-sm ${
+            actionNotice.type === "success"
+              ? "border-[#b6e4c2] bg-[#eefcf2] text-[#1f6f36]"
+              : "border-[#f3b3b3] bg-[#fff3f3] text-[#8a1f1f]"
+          }`}
+        >
+          {actionNotice.message}
+        </div>
+      )}
+
       <div className="flex bg-[#0A0A0A] p-2 rounded-none border border-white/5 w-fit shadow-inner">
         {[
           { id: "LAYANAN", label: "Surat Masuk", icon: "::" },
@@ -824,26 +1015,45 @@ export function SuratPage() {
               loading={loading}
               onRowClick={handleRowClick}
             />
+            {!loading && submissions.length === 0 && (
+              <div className="px-6 py-10 border border-border bg-card text-sm text-muted">
+                Belum ada data surat untuk filter ini.
+              </div>
+            )}
           </>
         )}
 
         {activeTab === "MASTER" && (
-          <Table
-            variant="elite"
-            columns={masterColumns}
-            data={templates}
-            loading={loading}
-          />
+          <>
+            <Table
+              variant="elite"
+              columns={masterColumns}
+              data={templates}
+              loading={loading}
+            />
+            {!loading && templates.length === 0 && (
+              <div className="px-6 py-10 border border-border bg-card text-sm text-muted">
+                Belum ada template surat. Tambahkan template terlebih dahulu.
+              </div>
+            )}
+          </>
         )}
 
         {activeTab === "ARSIP" && (
-          <Table
-            variant="elite"
-            columns={archiveColumns}
-            data={archive}
-            loading={loading}
-            onRowClick={handleRowClick}
-          />
+          <>
+            <Table
+              variant="elite"
+              columns={archiveColumns}
+              data={archive}
+              loading={loading}
+              onRowClick={handleRowClick}
+            />
+            {!loading && archive.length === 0 && (
+              <div className="px-6 py-10 border border-border bg-card text-sm text-muted">
+                Arsip surat belum tersedia.
+              </div>
+            )}
+          </>
         )}
       </div>
 

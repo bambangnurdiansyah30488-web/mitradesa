@@ -22,9 +22,14 @@ export function DashboardPage() {
   const [recentSurat, setRecentSurat] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [lastSync, setLastSync] = useState<Date | null>(null);
 
   const loadDashboard = useCallback(async () => {
-    if (!user) return;
+    if (!user) {
+      setLoading(false);
+      setError("Sesi pengguna tidak ditemukan. Silakan login ulang.");
+      return;
+    }
     setLoading(true);
     setError("");
 
@@ -54,6 +59,7 @@ export function DashboardPage() {
 
       setRecentPenduduk((pendudukRes as any)?.data?.data ?? []);
       setRecentSurat((suratRes as any)?.data?.data ?? []);
+      setLastSync(new Date());
 
       if (
         !pendudukStats.success ||
@@ -61,7 +67,22 @@ export function DashboardPage() {
         !verifRes.success ||
         !selesaiRes.success
       ) {
-        setError("Sebagian data dashboard belum berhasil dimuat.");
+        const responses: any[] = [
+          pendudukStats,
+          draftRes,
+          verifRes,
+          selesaiRes,
+          pendudukRes,
+          suratRes,
+        ];
+        const firstFailedMessage = responses.find(
+          (item) => !item.success,
+        )?.message;
+
+        setError(
+          firstFailedMessage ||
+            "Sebagian data dashboard belum berhasil dimuat.",
+        );
       }
     } catch (err) {
       setError(
@@ -101,6 +122,11 @@ export function DashboardPage() {
           <p className="text-sm text-muted mt-2">
             Ringkasan data real-time dari modul penduduk dan surat.
           </p>
+          {lastSync && (
+            <p className="text-xs text-muted mt-2">
+              Sinkron terakhir: {lastSync.toLocaleTimeString("id-ID")}
+            </p>
+          )}
         </div>
         <button
           onClick={loadDashboard}
@@ -143,7 +169,9 @@ export function DashboardPage() {
           </h3>
           <div className="space-y-3">
             {recentPenduduk.length === 0 && !loading && (
-              <p className="text-sm text-muted">Belum ada data penduduk.</p>
+              <p className="text-sm text-muted">
+                Belum ada data penduduk untuk ditampilkan.
+              </p>
             )}
             {recentPenduduk.map((item, idx) => (
               <div
@@ -165,7 +193,9 @@ export function DashboardPage() {
           </h3>
           <div className="space-y-3">
             {recentSurat.length === 0 && !loading && (
-              <p className="text-sm text-muted">Belum ada data surat.</p>
+              <p className="text-sm text-muted">
+                Belum ada data surat untuk ditampilkan.
+              </p>
             )}
             {recentSurat.map((item, idx) => (
               <div
