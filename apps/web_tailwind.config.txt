@@ -1,0 +1,32 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: [
+    "./index.html",
+    "./src/**/*.{js,ts,jsx,tsx}",
+  ],
+  theme: {
+    extend: {
+      colors: {
+        bg:      "#F8FAFC",   // Page background
+        card:    "#FFFFFF",   // Card surface
+        primary: "#2563EB",   // CTA, active states, links
+        accent:  "#22C55E",   // Success, approved status
+        text:    "#0F172A",   // Primary text
+        muted:   "#64748B",   // Secondary text
+        border:  "#E2E8F0",   // Dividers, borders
+        danger:  "#EF4444",   // Error, rejected status
+        warning: "#F59E0B",   // Pending, verifikasi status
+      },
+      borderRadius: {
+        'card': '12px',
+        'btn': '8px',
+        'input': '8px',
+        'badge': '6px',
+      },
+      fontFamily: {
+        sans: ['Inter', 'sans-serif'],
+      },
+    },
+  },
+  plugins: [],
+}

@@ -1,0 +1,17 @@
+﻿src/components/layout/DashboardLayout.tsx(26,13): error TS6133: 'queryId' is declared but its value is never read.
+src/components/layout/DashboardLayout.tsx(31,64): error TS2339: Property 'name' does not exist on type '{ id: string; }'.
+src/components/layout/DashboardLayout.tsx(34,40): error TS2339: Property 'name' does not exist on type '{}'.
+src/components/layout/DashboardLayout.tsx(34,70): error TS2339: Property 'name' does not exist on type '{}'.
+src/components/ui/GlobalFooter.tsx(2,21): error TS2724: '"../../lib/mcp-client"' has no exported member named 'getTenantByDomain'. Did you mean 'getTenantDomain'?
+src/components/ui/GlobalFooter.tsx(2,21): error TS6133: 'getTenantByDomain' is declared but its value is never read.
+src/modules/admin/AdminPage.tsx(3,18): error TS6133: 'Card' is declared but its value is never read.
+src/modules/audit/AuditPage.tsx(3,10): error TS6133: 'Card' is declared but its value is never read.
+src/modules/penduduk/PendudukPage.tsx(1,31): error TS6133: 'useMemo' is declared but its value is never read.
+src/modules/penduduk/PendudukPage.tsx(3,46): error TS6133: 'Badge' is declared but its value is never read.
+src/modules/profil/ProfilPage.tsx(3,24): error TS6133: 'Badge' is declared but its value is never read.
+src/modules/surat/SuratPage.tsx(3,18): error TS6133: 'Card' is declared but its value is never read.
+src/pages/info/InfoPortal.tsx(9,9): error TS6133: 'slug' is declared but its value is never read.
+src/pages/info/InfoPortal.tsx(52,24): error TS2304: Cannot find name 'Link'.
+src/pages/info/InfoPortal.tsx(52,196): error TS2304: Cannot find name 'Link'.
+src/pages/landing/LoginPage.tsx(26,35): error TS2304: Cannot find name 'profilApi'.
+src/pages/landing/RegisterPage.tsx(28,35): error TS2304: Cannot find name 'profilApi'.

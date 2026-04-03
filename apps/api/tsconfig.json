@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "lib": ["ES2022"],
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "paths": {
+      "@mitradesa/shared-types": ["../../packages/shared-types/src/index.ts"],
+      "@mitradesa/shared-types/*": ["../../packages/shared-types/src/*"],
+      "@mitradesa/zod-schemas": ["../../packages/zod-schemas/src/index.ts"],
+      "@mitradesa/zod-schemas/*": ["../../packages/zod-schemas/src/*"]
+    }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}

@@ -1,0 +1,131 @@
+# docker-compose.prod.yml
+# =============================================================================
+# Production stack — semua service dalam satu jaringan Docker
+# Gunakan: docker compose -f docker-compose.prod.yml up -d
+# =============================================================================
+
+version: "3.9"
+
+services:
+
+  # ── Database ────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-mitradesa}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [mitradesa]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-mitradesa}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── Cache & Queue ────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks: [mitradesa]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ── API (MCP Server) ─────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-mitradesa}
+      REDIS_URL: redis://redis:6379
+      STORAGE_PATH: /data/documents
+      NODE_ENV: production
+    volumes:
+      - documents_data:/data/documents
+    networks: [mitradesa]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # ── PDF Worker ───────────────────────────────────────────────────────────────
+  worker-pdf:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-mitradesa}
+      REDIS_URL: redis://redis:6379
+      STORAGE_PATH: /data/documents
+      NODE_ENV: production
+    volumes:
+      - documents_data:/data/documents
+    networks: [mitradesa]
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["node", "apps/api/dist/workers/pdf-generation.worker.js"]
+
+  # ── Notification Worker ───────────────────────────────────────────────────────
+  worker-notif:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-mitradesa}
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: production
+    networks: [mitradesa]
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["node", "apps/api/dist/workers/notification.worker.js"]
+
+  # ── Frontend (React + Nginx) ──────────────────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    networks: [mitradesa]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:80/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  postgres_data:
+  redis_data:
+  documents_data:
+
+networks:
+  mitradesa:
+    driver: bridge

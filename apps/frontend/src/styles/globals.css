@@ -1,0 +1,270 @@
+@import url("https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=Oswald:wght@400;500;600;700&family=Poppins:wght@400;600;700;800&family=Raleway:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Industrial Color Palette */
+  --color-primary: #ff7f11; /* Mitra Orange */
+  --color-secondary: #acbfa4; /* Tactical Sage */
+  --color-bg: #0a0a0a; /* Deep Black */
+  --color-text: #ffffff; /* White */
+  --color-card: #141414; /* Card Surface */
+  --color-border: #222222; /* Industrial Border */
+
+  --font-display: "Oswald", "Bebas Neue", sans-serif;
+  --font-condensed: "Barlow Condensed", sans-serif;
+  --font-mono: "Space Mono", monospace;
+  --font-body: "Poppins", "Inter", sans-serif;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  transition:
+    background-color 0.4s ease,
+    color 0.4s ease;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ─── Grain Effect (Analogue Texture) ─────────────────────────────────────── */
+.grain-layer {
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  animation: grain-shift 0.8s step-end infinite;
+  position: fixed;
+  inset: -50%;
+}
+
+@keyframes grain-shift {
+  0% {
+    transform: translate(0);
+  }
+  10% {
+    transform: translate(-2%, -5%);
+  }
+  20% {
+    transform: translate(4%, 2%);
+  }
+}
+
+/* ─── Modern Tactical Glass ────────────────────────────────────────────────── */
+.glass {
+  background: rgba(15, 15, 15, 0.6);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pixel-border {
+  border: 1px solid var(--color-border);
+  position: relative;
+}
+
+.pixel-border::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  width: 4px;
+  height: 4px;
+  border-top: 1px solid var(--color-primary);
+  border-left: 1px solid var(--color-primary);
+}
+
+/* ─── Custom Cursor ───────────────────────────────────────────────────────── */
+.custom-cursor {
+  position: fixed;
+  width: 8px;
+  height: 8px;
+  background-color: var(--color-primary);
+  border-radius: 0;
+  pointer-events: none;
+  z-index: 10000;
+  mix-blend-mode: difference;
+}
+
+/* ─── Typography Utils ────────────────────────────────────────────────────── */
+.text-display {
+  font-family: var(--font-display);
+  line-height: 0.85;
+  text-transform: uppercase;
+}
+
+.text-mono {
+  font-family: var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+}
+
+.text-condensed {
+  font-family: var(--font-condensed);
+  line-height: 0.95;
+}
+
+/* ─── Shimmer Effects ─────────────────────────────────────────────────────── */
+.shimmer-sweep {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer-sweep::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.3) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: skewX(-20deg);
+  animation: shimmer 3s infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    left: -100%;
+  }
+  100% {
+    left: 200%;
+  }
+}
+
+/* ─── Mask Reveal ───────────────────────────────────────────────────────── */
+.mask-reveal {
+  overflow: hidden;
+}
+
+.mask-reveal span {
+  display: inline-block;
+  transform: translateY(110%);
+  transition: transform 0.8s cubic-bezier(0.19, 1, 0.22, 1);
+}
+
+.mask-reveal.active span {
+  transform: translateY(0);
+}
+
+/* ─── New Optimization Utils ──────────────────────────────────────────────── */
+@layer utilities {
+  .font-oswald {
+    font-family: "Oswald", sans-serif;
+  }
+  .font-space {
+    font-family: "Space Mono", monospace;
+  }
+  .font-poppins {
+    font-family: "Poppins", sans-serif;
+  }
+
+  @keyframes marquee {
+    0% {
+      transform: translateX(0);
+    }
+    100% {
+      transform: translateX(-50%);
+    }
+  }
+
+  .animate-marquee {
+    display: flex;
+    white-space: nowrap;
+    animation: marquee 30s linear infinite;
+  }
+
+  .animate-marquee-slow {
+    display: flex;
+    white-space: nowrap;
+    animation: marquee 60s linear infinite;
+  }
+
+  .text-split-2 span:nth-child(even) {
+    color: var(--color-primary);
+  }
+  .text-split-2 span:nth-child(odd) {
+    color: var(--color-text);
+  }
+}
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 127, 17, 0.3);
+  border-radius: 0;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 127, 17, 0.8);
+}
+
+/* ─── Dashboard/Public Light Theme (white/grey/orange) ────────────────────── */
+.dashboard-light,
+.public-light {
+  background: #f4f4f4;
+  color: #111111;
+}
+
+.dashboard-light .bg-bg,
+.public-light .bg-bg {
+  background-color: #f4f4f4 !important;
+}
+.dashboard-light .bg-card,
+.public-light .bg-card {
+  background-color: #ffffff !important;
+}
+.dashboard-light .border-border,
+.public-light .border-border {
+  border-color: #d6d6d6 !important;
+}
+
+.dashboard-light .text-white,
+.dashboard-light .text-text,
+.public-light .text-white,
+.public-light .text-text {
+  color: #111111 !important;
+}
+
+.dashboard-light .text-muted,
+.dashboard-light .text-white\/60,
+.dashboard-light .text-white\/50,
+.dashboard-light .text-white\/40,
+.dashboard-light .text-white\/30,
+.dashboard-light .text-white\/20,
+.dashboard-light .text-white\/10,
+.public-light .text-muted,
+.public-light .text-white\/60,
+.public-light .text-white\/50,
+.public-light .text-white\/40,
+.public-light .text-white\/30,
+.public-light .text-white\/20,
+.public-light .text-white\/10 {
+  color: #666666 !important;
+}
+
+.dashboard-light .bg-white\/5,
+.dashboard-light .bg-white\/3,
+.dashboard-light .bg-white\/\[0\.02\],
+.dashboard-light .bg-white\/\[0\.03\],
+.public-light .bg-white\/5,
+.public-light .bg-white\/3,
+.public-light .bg-white\/\[0\.02\],
+.public-light .bg-white\/\[0\.03\] {
+  background: #f3f3f3 !important;
+}
+
+.dashboard-light .hover\:bg-black:hover,
+.public-light .hover\:bg-black:hover {
+  background-color: #efefef !important;
+}

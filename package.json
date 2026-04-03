@@ -1,0 +1,29 @@
+{
+  "name": "mitradesa",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "db:generate": "pnpm --filter @mitradesa/api db:generate",
+    "db:migrate": "pnpm --filter @mitradesa/api db:migrate",
+    "db:seed": "pnpm --filter @mitradesa/api db:seed",
+    "setup": "bash scripts/setup.sh",
+    "worker:pdf": "pnpm --filter @mitradesa/api worker:pdf",
+    "worker:notif": "pnpm --filter @mitradesa/api worker:notif"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0",
+    "typescript": "^5.4.0"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "packageManager": "pnpm@9.0.0"
+}

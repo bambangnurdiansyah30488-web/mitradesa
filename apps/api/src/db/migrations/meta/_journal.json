@@ -1,0 +1,41 @@
+{
+  "version": "6",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1774964352299,
+      "tag": "0000_mushy_killmonger",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1774964830230,
+      "tag": "0001_boring_drax",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1774965013974,
+      "tag": "0002_true_shooting_star",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1775004570258,
+      "tag": "0003_complex_wildside",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1775191122778,
+      "tag": "0004_clean_star_brand",
+      "breakpoints": true
+    }
+  ]
+}
